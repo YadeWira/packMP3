@@ -17,7 +17,7 @@ No `.pm3` format change; archives from earlier 3.0x releases decode as before.
   error paths.
 * **Vendored siblings:** packMP2 v0.8.1 to v0.8.2 (an undecodable leading frame no longer aborts MP1/MP2 files; a
   truncated last frame is kept; bytes between frames are refused instead of dropped silently) and packJPG v5.0d
-  to v5.0h (fixes in the JPEG decoder and, in v5.0h, the JPEG-LS path). packPNG is unchanged for now.
+  to v5.0h (fixes in the JPEG decoder and, in v5.0h, the JPEG-LS path), and packPNG v2.0g to v2.0m (packJPG v5.0h inside, zstd 1.6.0, and a corrupt `.ppg` no longer aborts the process through a Rust panic in preflate).
 * Known and documented, not fixed: a damaged MP3 can very rarely compress to a `.pm3` that does not decode
   (issue #2, item 2); `-ver` avoids it.
 
