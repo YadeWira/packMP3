@@ -1,5 +1,9 @@
 # packMP3
 
+> **Maintenance only.** This repository will receive maintenance updates only
+> (bug and security fixes). Its successor is **[PMPA](https://github.com/YadeWira/PMPA)**,
+> which is more robust and more secure; new development happens there.
+
 packMP3 is a lossless compression program for MPEG audio files —
 MP3 (Layer III) and, as of v3.0, MP1/MP2 (Layer I/II). It reconstructs
 the exact original file, bit for bit. MP3 is re-encoded with an
@@ -258,9 +262,29 @@ By default packMP3 cancels on warnings to guarantee bit-exact round-trip.
 * `-ver` does a full encode → decode → byte-compare per file. Files
   that fail verification are not written.
 
+**Without `-ver`, a damaged MP3 can very rarely compress to a `.pm3` that
+does not decode.** In a test of 3,000 valid MP3s with two random bit flips
+each, 2 compressed without an error and then failed on `x` with
+`truncated or corrupt pm3 stream (coefficients)`. Undamaged files did not
+show it. Nothing is silently wrong: `x` always refuses with an error, but
+if you delete the original after compressing, that audio is gone. For
+anything you cannot recreate, run `a -ver` (about twice the compression
+time), or decompress once before deleting the original.
+
 `-ver` should never be combined with `-p` or `-d` — those flags
 intentionally drop byte-equality, so verification will always fail.
 
+
+### Exit codes
+
+| Code | Meaning |
+|---|---|
+| 0 | everything ok (also `-h`/`--help` and `--version`) |
+| 1 | at least one file failed (corrupt or truncated `.pm3`, unreadable input, a frame count the decoder would refuse) |
+| 2 | usage error: no arguments, no subcommand or files, or an unknown switch |
+
+`list` has the short alias `l`, and `packMP3 --version` prints the version and exits.
+(Before this, `x` exited 0 even when a file failed.)
 
 ## Threading
 
@@ -427,6 +451,10 @@ and no `__gthr_win32_*` ones.
 ## Known limitations
 
 packMP3 compresses MPEG audio; other file types are silently skipped.
+
+A single file longer than about 7.6 hours of 44.1 kHz audio (2^20 frames)
+that is almost entirely silence compresses below what the decoder will
+accept, so packMP3 refuses it with a message and leaves the MP3 untouched.
 
 MP3 may stand for three different audio file types: MPEG-1, MPEG-2 and
 MPEG-2.5 Audio Layer III. As of v2.0, packMP3 compresses all three

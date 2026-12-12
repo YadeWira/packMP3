@@ -1855,7 +1855,7 @@ INTERN void show_help( void )
 	fprintf( msgout, "\n" );
 	fprintf( msgout, "Switches:\n" );
 	fprintf( msgout, "\n" );
-	fprintf( msgout, " [-ver]   verify files after processing\n" );
+	fprintf( msgout, " [-ver]   verify files after processing (about 2x the time; use it before deleting originals)\n" );
 	fprintf( msgout, " [-v?]    set level of verbosity (max: 2) (def: 0)\n" );
 	fprintf( msgout, " [-vp]    progress bar mode (overrides -v?)\n" );
 	fprintf( msgout, " [-np]    no pause after processing files\n" );
