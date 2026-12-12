@@ -17,6 +17,8 @@ chk 0 "list"                 "$B" list -np "$T/a.pm3"
 chk 0 "x ok"                 "$B" x -np -o -od"$T/o" "$T/a.pm3"
 head -c $(( $(stat -c%s "$T/a.pm3") / 2 )) "$T/a.pm3" > "$T/trunc.pm3"
 chk 1 "x truncated .pm3"     "$B" x -np -o -od"$T/o" "$T/trunc.pm3"
+"$B" x -np -o -od"$T/o" "$T/trunc.pm3" 2>&1 >/dev/null | grep -q "^ERROR: .*trunc.pm3" \
+  && echo "ok   x truncated: ERROR: line on stderr" || { echo "FAIL x truncated: no ERROR: line on stderr"; fail=1; }
 chk 1 "x truncated -module"  "$B" x -np -module -o -od"$T/o" "$T/trunc.pm3"
 
 # Issue #2 item 1: ten minutes of digital silence models below one byte per
