@@ -467,6 +467,14 @@ THREAD_LOCAL unsigned char* gg_context[2]	= {NULL};	// universal context based o
 	----------------------------------------------- */
 
 THREAD_LOCAL int  g_nframes     =   0;  // number of frames
+// Largest frame count a .pm3 of 'size' bytes may declare. The count drives one
+// allocation per frame, so a header cannot be trusted without a bound. It is
+// "one byte per frame", but never below 2^20 frames (about 7.6 h of 44.1 kHz
+// audio): a long silent file models down to ~0.05 byte per frame, which the
+// plain density bound rejected (issue #2). A forged header can still make the
+// decoder allocate 2^20 frames at most before it fails.
+#define PMP_MIN_FRAME_CAP ( 1LL << 20 )
+static inline long long pmp_max_frames( long long size ) { return ( size > PMP_MIN_FRAME_CAP ) ? size : PMP_MIN_FRAME_CAP; }
 THREAD_LOCAL int  g_nchannels   =   0;  // number of channels
 THREAD_LOCAL int  g_samplerate  =   0;  // sample rate
 THREAD_LOCAL int  g_bitrate     =   0;  // bit rate - global or zero for vbr
@@ -3096,6 +3104,17 @@ INTERN bool compress_mp3( void )
 	
 	// get filesize
 	pmpfilesize = str_out->getsize();
+
+	// The decoder refuses a frame count above pmp_max_frames(). Digital silence
+	// models so well that a long file can fall below one byte per frame, and
+	// such an archive was written and reported "ok" but could not be decoded
+	// (issue #2, item 1). Refuse it here instead, so the user keeps the MP3.
+	if ( (long long) g_nframes > pmp_max_frames( pmpfilesize ) ) {
+		snprintf( errormessage, MSG_SIZE, "%i frames in %i bytes would not decode, keeping the file as is",
+			g_nframes, pmpfilesize );
+		errorlevel = 2;
+		return false;
+	}
 	
 	
 	return true;
@@ -4728,7 +4747,7 @@ INTERN inline bool pmp_read_header( iostream* str )
 	   observed while still rejecting a count that could not physically be
 	   represented. For a chunked container str_in is the sub-stream here, so
 	   the bound is per chunk, which is the correct scope. */
-	if ( g_nframes < 1 || (long long) g_nframes > (long long) str->getsize() ) {
+	if ( g_nframes < 1 || (long long) g_nframes > pmp_max_frames( str->getsize() ) ) {
 		snprintf( errormessage, MSG_SIZE, "corrupt pm3 header (frame count)" );
 		errorlevel = 2;
 		return false;
