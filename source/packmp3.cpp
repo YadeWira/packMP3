@@ -1711,6 +1711,12 @@ INTERN void process_ui( void )
 		if ( errorlevel > 0 ) {
 			fprintf( msgout, " %s -> %s:\n", get_status( errorfunction ), errtypemsg  );
 			fprintf( msgout, " %s\n", errormessage );
+			// OLD-PACK CLI standard: a file that failed also gets one stderr line
+			// "ERROR: <file>: <reason>", so scripts can grep it without parsing the
+			// progress display. Not in -module mode (its output is the OK/ERROR
+			// line) and not when messages already go to stderr.
+			if ( ( errorlevel >= err_tol ) && !module_mode && ( msgout != stderr ) )
+				fprintf( stderr, "ERROR: %s: %s\n", filelist[ file_no ], errormessage );
 		}
 		if ( (verbosity > 0) && (errorlevel < err_tol) && (action == A_COMPRESS) ) {
 			if ( total >= 0 ) {
