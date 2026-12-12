@@ -180,6 +180,7 @@ $(TARGET): $(CLIOBJ) $(RES)
 test: $(TARGET)
 	@bash ../tests/make_testdata.sh >/dev/null
 	@bash ../tests/regression.sh
+	@bash ../tests/exitcodes.sh
 	@bash ../tests/corruption.sh
 
 # Corruption suite on its own, and its own control. `make corrupt-control`

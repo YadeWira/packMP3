@@ -559,6 +559,9 @@ INTERN bool wait_exit  = true;		// pause after finished yes / no
 INTERN int  err_tol    = 1;			// error threshold ( proceed on warnings yes (2) / no (1) )
 
 INTERN bool developer      = false;		// allow developers functions yes/no
+INTERN const char* usage_error_arg = "";
+INTERN bool help_requested = false;		// -h / --help: show the help and exit 0
+INTERN bool usage_error    = false;		// unknown switch: exit 2 (OLD-PACK CLI standard)
 INTERN bool disc_meta      = false;		// -d: discard ID3/meta tags
 INTERN bool recursive      = false;		// -r: recurse into subdirectories
 INTERN bool fs_mode        = false;		// -fs: preserve source folder structure under -od when -r expands a dir
@@ -730,6 +733,12 @@ int main( int argc, char** argv )
 {	
 	snprintf( errormessage, MSG_SIZE, "no errormessage specified" );
 
+	// --version: print "name vX.Y<sub>" and exit 0 (OLD-PACK CLI standard)
+	if ( argc > 1 && ( strcmp( argv[1], "--version" ) == 0 ) ) {
+		printf( "%s v%i.%i%s\n", appname, displayversion_major, displayversion_minor, subversion );
+		return 0;
+	}
+
 	// wall-clock for the overall run: clock() sums CPU across threads, so it
 	// overstates time in -th mode. Use steady_clock for the summary total.
 	std::chrono::steady_clock::time_point wall_begin, wall_end;
@@ -785,13 +794,16 @@ int main( int argc, char** argv )
 	// check if user input is wrong, show help screen if it is.
 	// v1.2: require a subcommand (a/x/mix/list/stats) unless piped or running
 	// in developer/dev-build mode.
-	if ( ( file_cnt == 0 ) ||
+	if ( usage_error || help_requested || ( file_cnt == 0 ) ||
 		( ( !developer ) && ( !subcmd_given ) && ( !pipe_on ) ) ||
 		( ( !developer ) && (
 		    (action != A_COMPRESS && action != A_LIST && action != A_STATS) ||
 		    (verify_lv > 1) ) ) ) {
-		show_help();
-		return -1;
+		if ( usage_error ) fprintf( stderr, "ERROR: unknown switch: %s (see -h)\n", usage_error_arg );
+		else show_help();
+		// -h / --help is a request, not a mistake: exit 0. Anything else
+		// (no files, missing subcommand, bad switch) is a usage error: exit 2.
+		return help_requested ? 0 : 2;
 	}
 	
 	// (re)set program has to be done first
@@ -871,7 +883,7 @@ int main( int argc, char** argv )
 		total = std::chrono::duration<double>( wall_end - wall_begin ).count();
 		if ( error_cnt == 0 ) fprintf( msgout, "OK %.2f\n", total );
 		else                  fprintf( msgout, "ERROR %i %.2f\n", error_cnt, total );
-		return ( error_cnt == 0 ) ? 0 : -1;
+		return ( error_cnt == 0 ) ? 0 : 1;
 	}
 
 	// errors summary: only needed for -v2 or progress bar (inline per-file at v0/v1)
@@ -942,7 +954,8 @@ int main( int argc, char** argv )
 	}
 	
 	
-	return 0;
+	// 0 = everything ok, 1 = at least one file failed (was always 0: issue #2)
+	return ( error_cnt > 0 ) ? 1 : 0;
 }
 #endif
 
@@ -1305,7 +1318,7 @@ INTERN void initialize_options( int argc, char** argv )
 			mix_mode = true;
 			subcmd_given = true;
 			argv++; argc--;
-		} else if ( strcmp(subcmd, "list") == 0 ) {
+		} else if ( strcmp(subcmd, "list") == 0 || strcmp(subcmd, "l") == 0 ) {
 			action = A_LIST;
 			decompress_only = true; // list only inspects PMP files; skip MP3
 			subcmd_given = true;
@@ -1425,6 +1438,15 @@ INTERN void initialize_options( int argc, char** argv )
 			msgout = stderr;
 			// use "-" as placeholder for stdin
 			*(tmp_flp++) = (char*) "-";
+		}
+		else if ( strcmp((*argv), "-h" ) == 0 || strcmp((*argv), "--help" ) == 0 ) {
+			help_requested = true;
+		}
+		else if ( (*argv)[0] == '-' && (*argv)[1] != '\0' && !std::filesystem::exists( *argv ) ) {
+			// an unrecognised switch used to be taken for a file name and
+			// reported later as a missing file
+			if ( !usage_error ) usage_error_arg = *argv;
+			usage_error = true;
 		}
 		else {
 			// if argument is not switch, it's a filename
