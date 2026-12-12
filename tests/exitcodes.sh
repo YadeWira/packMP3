@@ -18,4 +18,14 @@ chk 0 "x ok"                 "$B" x -np -o -od"$T/o" "$T/a.pm3"
 head -c $(( $(stat -c%s "$T/a.pm3") / 2 )) "$T/a.pm3" > "$T/trunc.pm3"
 chk 1 "x truncated .pm3"     "$B" x -np -o -od"$T/o" "$T/trunc.pm3"
 chk 1 "x truncated -module"  "$B" x -np -module -o -od"$T/o" "$T/trunc.pm3"
+
+# Issue #2 item 1: ten minutes of digital silence models below one byte per
+# frame; the archive used to be written and then refused by the decoder.
+if command -v ffmpeg >/dev/null && command -v lame >/dev/null; then
+  ffmpeg -v error -f lavfi -i anullsrc=r=44100:cl=stereo -t 600 -c:a pcm_s16le "$T/sil.wav" \
+    && lame --quiet --nohist -b 128 "$T/sil.wav" "$T/sil.mp3" && rm -f "$T/sil.wav"
+  chk 0 "silence: a"       "$B" a -np -o -od"$T/s" "$T/sil.mp3"
+  chk 0 "silence: x"       "$B" x -np -o -od"$T/s2" "$T/s/sil.pm3"
+  cmp -s "$T/sil.mp3" "$T/s2/sil.mp3" && echo "ok   silence roundtrip exact" || { echo "FAIL silence roundtrip"; fail=1; }
+else echo "skip silence test (needs ffmpeg and lame)"; fi
 exit $fail
