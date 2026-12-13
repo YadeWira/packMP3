@@ -346,3 +346,9 @@ int huffman_writer::getpos( void )
 {
 	return bit_writer->getpos();
 }
+
+// expose the underlying abitwriter's allocation-failure flag.
+bool huffman_writer::chkerr( void )
+{
+	return ( bit_writer == NULL ) || bit_writer->error;
+}

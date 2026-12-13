@@ -289,12 +289,16 @@ void abitwriter::pad( unsigned char fillbit )
 
 unsigned char* abitwriter::getptr( void )
 {
+	// do not pad or hand out a buffer after a write failed to grow it.
+	if ( error ) return NULL;
 	// data is padded here
 	pad( fillbit );
+	if ( error ) return NULL;
 	// forbid freeing memory
 	fmem = false;
 	// realloc data
 	data = (unsigned char*) frealloc( data, cbyte );
+	if ( data == NULL ) error = true;
 	
 	return data;
 }
@@ -507,6 +511,7 @@ unsigned char* abytewriter::getptr( void )
 	fmem = false;
 	// realloc data
 	data = (unsigned char*) frealloc( data, cbyte );
+	if ( data == NULL ) error = true;
 	
 	return data;
 }
@@ -593,7 +598,7 @@ iostream::~iostream( void )
 			if ( !(mwrt->error) ) {
 				srcs   = mwrt->getpos();
 				source = mwrt->getptr();
-				fwrite( source, sizeof( char ), srcs, stdout );
+				if ( source != NULL ) fwrite( source, sizeof( char ), srcs, stdout );
 			}
 		}
 	}
@@ -653,11 +658,12 @@ void iostream::switch_mode( void )
 				break;
 			case 1:
 			case 2:
-				source = mwrt->getptr();
 				srcs   = mwrt->getpos();
+				source = mwrt->getptr();
 				delete( mwrt );
-				mrdr = new abytereader( ( unsigned char* ) source, srcs );
-				free_mem_sw = true;
+				// getptr() returns NULL on OOM; leave mrdr NULL so chkerr() reports it.
+				mrdr = ( source != NULL ) ? new abytereader( ( unsigned char* ) source, srcs ) : NULL;
+				free_mem_sw = ( source != NULL );
 				break;
 			default:
 				break;
@@ -880,8 +886,9 @@ void iostream::open_stream( void )
 			srcs   = 0;
 		}
 		else {
-			source = strwrt->getptr();
 			srcs   = strwrt->getpos();
+			source = strwrt->getptr();
+			if ( source == NULL ) srcs = 0;
 		}
 		delete ( strwrt );
 		free( buffer );
