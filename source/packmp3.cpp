@@ -1037,6 +1037,12 @@ EXPORT bool pmplib_convert_stream2mem( unsigned char** out_file, unsigned int* o
 		 ( out_file != NULL ) && ( out_size != NULL ) ) {
 		*out_size = str_out->getsize();
 		*out_file = str_out->getptr();
+		// getptr() shrinks the buffer with realloc and returns NULL on OOM.
+		if ( *out_file == NULL ) {
+			*out_size = 0;
+			snprintf( errormessage, MSG_SIZE, MEM_ERRMSG );
+			errorlevel = 2;
+		}
 	}
 	
 	// close iostreams
@@ -1126,6 +1132,9 @@ EXPORT void pmplib_init_streams( void* in_src, int in_type, int in_size, void* o
 	errorlevel = 0;
 	mp3filesize = 0;
 	pmpfilesize = 0;
+	// record stream types up front so early error paths see them too.
+	lib_in_type  = in_type;
+	lib_out_type = out_type;
 	
 	// open input stream, check for errors
 	str_in = new iostream( in_src, in_type, in_size, 0 );
@@ -1138,7 +1147,8 @@ EXPORT void pmplib_init_streams( void* in_src, int in_type, int in_size, void* o
 	// open output stream, check for errors
 	str_out = new iostream( out_dest, out_type, 0, 1 );
 	if ( str_out->chkerr() ) {
-		snprintf( errormessage, MSG_SIZE, "error opening output stream" );
+		// an in-memory output writer only fails on OOM.
+		snprintf( errormessage, MSG_SIZE, ( out_type == 1 ) ? MEM_ERRMSG : "error opening output stream" );
 		errorlevel = 2;
 		return;
 	}
@@ -1185,6 +1195,14 @@ EXPORT void pmplib_init_streams( void* in_src, int in_type, int in_size, void* o
 		const char* _out_name = ( out_type == 0 ) ? static_cast<const char*>( out_dest ) : "MP3 in memory";
 		pmpfilename = (char*) calloc( strlen( _in_name  ) + 1, sizeof( char ) );
 		mp3filename = (char*) calloc( strlen( _out_name ) + 1, sizeof( char ) );
+		// check filename buffers before strcpy.
+		if ( ( pmpfilename == NULL ) || ( mp3filename == NULL ) ) {
+			free( pmpfilename ); pmpfilename = NULL;
+			free( mp3filename ); mp3filename = NULL;
+			snprintf( errormessage, MSG_SIZE, MEM_ERRMSG );
+			errorlevel = 2;
+			return;
+		}
 		strcpy( pmpfilename, _in_name  );
 		strcpy( mp3filename, _out_name );
 	} else {
@@ -1197,6 +1215,14 @@ EXPORT void pmplib_init_streams( void* in_src, int in_type, int in_size, void* o
 		const char* _out_name = ( out_type == 0 ) ? static_cast<const char*>( out_dest ) : "PMP in memory";
 		mp3filename = (char*) calloc( strlen( _in_name  ) + 1, sizeof( char ) );
 		pmpfilename = (char*) calloc( strlen( _out_name ) + 1, sizeof( char ) );
+		// check filename buffers before strcpy.
+		if ( ( mp3filename == NULL ) || ( pmpfilename == NULL ) ) {
+			free( mp3filename ); mp3filename = NULL;
+			free( pmpfilename ); pmpfilename = NULL;
+			snprintf( errormessage, MSG_SIZE, MEM_ERRMSG );
+			errorlevel = 2;
+			return;
+		}
 		strcpy( mp3filename, _in_name  );
 		strcpy( pmpfilename, _out_name );
 	}
@@ -2639,6 +2665,15 @@ INTERN bool read_mp3( void )
 	
 	// now, read frames until the end of the stream or a bad frame is encountered
 	data_writer = new abytewriter(0);
+	// a writer that could not allocate its buffer is out of memory
+	if ( data_writer->error ) {
+		delete( data_writer );
+		data_writer = NULL;
+		free( mp3data );
+		snprintf( errormessage, MSG_SIZE, MEM_ERRMSG );
+		errorlevel = 2;
+		return false;
+	}
 	while ( pos < mp3filesize ) {
 		// read frame, check result
 		frame = mp3_read_frame( mp3data + pos, mp3filesize - pos );
@@ -2698,8 +2733,18 @@ INTERN bool read_mp3( void )
 	
 	// store main data
 	main_data_size = data_writer->getpos();
-	if ( main_data_size > 0 ) main_data = data_writer->getptr();
+	const bool data_writer_failed = data_writer->error;
+	if ( !data_writer_failed && ( main_data_size > 0 ) ) main_data = data_writer->getptr();
 	delete( data_writer );
+	// a writer whose buffer could not grow keeps its position but holds no data: the
+	// Huffman reader would read main_data_size bytes from NULL
+	if ( data_writer_failed || ( ( main_data_size > 0 ) && ( main_data == NULL ) ) ) {
+		main_data_size = 0;
+		free( mp3data );
+		snprintf( errormessage, MSG_SIZE, MEM_ERRMSG );
+		errorlevel = 2;
+		return false;
+	}
 	
 	// check number of proper frames (must be at least 5)
 	if ( lastframe->n + 1 - n_bad_first < 5  ) {
@@ -2749,8 +2794,16 @@ INTERN bool read_mp3( void )
 		}
 		memcpy( data_after, mp3data + main_data_end, data_after_size );
 	}
-	if ( data_before_size > 0 )
+	if ( data_before_size > 0 ) {
 		data_before = (unsigned char*) frealloc( mp3data, data_before_size * sizeof(char) );
+		// check data_before before pmp_encode_id3 reads it.
+		if ( data_before == NULL ) {
+			data_before_size = 0;
+			snprintf( errormessage, MSG_SIZE, MEM_ERRMSG );
+			errorlevel = 2;
+			return false;
+		}
+	}
 	else free( mp3data );
 	
 	
@@ -2787,6 +2840,7 @@ INTERN bool write_mp3( void )
 		}
 		main_data_left -= frame->frame_size - frame->fixed_size;
 		fixed = mp3_build_fixed( frame );
+		if ( fixed == NULL ) return false;
 		str_out->write( fixed, 1, frame->fixed_size );
 		str_out->write( data, 1, frame->frame_size - frame->fixed_size );
 		data += frame->frame_size - frame->fixed_size;
@@ -2797,7 +2851,12 @@ INTERN bool write_mp3( void )
 	
 	// errormessage if write error
 	if ( str_out->chkerr() ) {
+		#if defined(BUILD_LIB)
+		// an in-memory output writer only fails on OOM.
+		snprintf( errormessage, MSG_SIZE, ( lib_out_type == 1 ) ? MEM_ERRMSG : "write error, possibly drive is full" );
+		#else
 		snprintf( errormessage, MSG_SIZE, "write error, possibly drive is full" );
+		#endif
 		errorlevel = 2;		
 		return false;
 	}
@@ -3036,7 +3095,7 @@ INTERN bool compress_mp3( void )
 	if ( n_bad_first > 0 ) {
 		// mute all frames up to last bad
 		for ( mp3Frame* frame = firstframe; n_bad_first > 0; frame = frame->next, n_bad_first-- )
-			mp3_mute_frame( frame );
+			if ( !mp3_mute_frame( frame ) ) return false;
 		// store fix data
 		if ( !pmp_store_unmute_data( str_out ) ) return false;
 	}
@@ -3103,7 +3162,12 @@ INTERN bool compress_mp3( void )
 	
 	// errormessage if write error
 	if ( str_out->chkerr() ) {
+		#if defined(BUILD_LIB)
+		// an in-memory output writer only fails on OOM.
+		snprintf( errormessage, MSG_SIZE, ( lib_out_type == 1 ) ? MEM_ERRMSG : "write error, possibly drive is full" );
+		#else
 		snprintf( errormessage, MSG_SIZE, "write error, possibly drive is full" );
+		#endif
 		errorlevel = 2;		
 		return false;
 	}
@@ -3375,9 +3439,10 @@ INTERN bool compress_mp3_chunked( void )
 		if ( ok ) ok = compress_mp3();
 		if ( ok ) {
 			int s = str_out->getsize();
-			unsigned char* p = (unsigned char*) malloc( s );
-			if ( p != NULL ) { memcpy( p, str_out->getptr(), s ); bufs[i] = p; sizes[i] = s; }
-			else ok = false;
+			unsigned char* outp = str_out->getptr();
+			unsigned char* p = ( outp != NULL ) ? (unsigned char*) malloc( s > 0 ? s : 1 ) : NULL;
+			if ( p != NULL ) { memcpy( p, outp, s ); bufs[i] = p; sizes[i] = s; free( outp ); }
+			else { free( outp ); snprintf( errormessage, MSG_SIZE, MEM_ERRMSG ); errorlevel = 2; ok = false; }
 		}
 		if ( !ok ) all_ok = false;
 		delete( str_in ); delete( str_out ); str_in = NULL; str_out = NULL;
@@ -3428,7 +3493,11 @@ INTERN bool compress_mp3_chunked( void )
 		str_out = new iostream( NULL, 1, 0, 1 );
 		reset_buffers();
 		ok = uncompress_pmp_chunked();
-		if ( ok ) ok = ( str_out->getsize() == fsize ) && ( memcmp( str_out->getptr(), d, fsize ) == 0 );
+		if ( ok ) {
+			unsigned char* vp = str_out->getptr();
+			if ( vp == NULL ) { snprintf( errormessage, MSG_SIZE, MEM_ERRMSG ); errorlevel = 2; ok = false; }
+			else { ok = ( str_out->getsize() == fsize ) && ( memcmp( vp, d, fsize ) == 0 ); free( vp ); }
+		}
 		delete( str_in ); delete( str_out );
 		str_in = real_in; str_out = real_out;
 		reset_buffers();
@@ -3489,9 +3558,10 @@ INTERN bool uncompress_pmp_chunked( void )
 		if ( ok ) ok = write_mp3();
 		if ( ok ) {
 			int s = str_out->getsize();
-			unsigned char* q = (unsigned char*) malloc( s );
-			if ( q != NULL ) { memcpy( q, str_out->getptr(), s ); bufs[i] = q; bsz[i] = s; }
-			else ok = false;
+			unsigned char* outp = str_out->getptr();
+			unsigned char* q = ( outp != NULL ) ? (unsigned char*) malloc( s > 0 ? s : 1 ) : NULL;
+			if ( q != NULL ) { memcpy( q, outp, s ); bufs[i] = q; bsz[i] = s; free( outp ); }
+			else { free( outp ); snprintf( errormessage, MSG_SIZE, MEM_ERRMSG ); errorlevel = 2; ok = false; }
 		}
 		if ( !ok ) all_ok = false;
 		delete( str_in ); delete( str_out ); str_in = NULL; str_out = NULL;
@@ -3995,14 +4065,21 @@ INTERN inline bool mp3_mute_frame( mp3Frame* frame )
 	ums = 2 + ( nch * ngr * gb );
 	
 	// store reconstruction data
-	if ( unmute_data_size == 0 ) { // first alloc - no mem check needed 
-		unmute_data = (unsigned char*) calloc( ++unmute_data_size, sizeof( char ) );
+	if ( unmute_data_size == 0 ) {
+		unmute_data = (unsigned char*) calloc( 1, sizeof( char ) );
+		// check initial unmute_data allocation before use.
+		if ( unmute_data == NULL ) {
+			snprintf( errormessage, MSG_SIZE, MEM_ERRMSG );
+			errorlevel = 2;
+			return false;
+		}
 		unmute_data_size = 1;
 		*unmute_data = 0;
 	}	
 	unmute_data = (unsigned char*) // realloc for new size
 		frealloc( unmute_data, ( unmute_data_size + ums ) * sizeof( char ) );
 	if ( unmute_data == NULL ) {
+		unmute_data_size = 0;
 		snprintf( errormessage, MSG_SIZE, MEM_ERRMSG );
 		errorlevel = 2;
 		return false;
@@ -4130,7 +4207,7 @@ INTERN inline bool mp3_unmute_frame( mp3Frame* frame )
 	----------------------------------------------- */
 INTERN inline unsigned char* mp3_build_fixed( mp3Frame* frame )
 {
-	static thread_local unsigned char* fixed = ( unsigned char* ) calloc( 64, 1 );
+	static thread_local unsigned char fixed[ 64 ] = {};
 	unsigned char* tmp_ptr;
 	
 	granuleInfo* granule;
@@ -4181,6 +4258,13 @@ INTERN inline unsigned char* mp3_build_fixed( mp3Frame* frame )
 	
 	// init abitwriter
 	side_writer = new abitwriter( 64 );
+	// check side_writer before use.
+	if ( side_writer->error ) {
+		delete( side_writer );
+		snprintf( errormessage, MSG_SIZE, MEM_ERRMSG );
+		errorlevel = 2;
+		return NULL;
+	}
 	
 	// frame global side info. LSF: 8-bit main_data_begin, 1/2 private bits, no scfsi.
 	side_writer->write( frame->bit_reservoir, lsf ? 8 : 9 );
@@ -4224,8 +4308,14 @@ INTERN inline unsigned char* mp3_build_fixed( mp3Frame* frame )
 	
 	// get pointer, store and free up memory
 	tmp_ptr = side_writer->getptr();
-	memcpy( sideinfo, tmp_ptr, nsb ); 
 	delete( side_writer );
+	// getptr() returns NULL if its buffer allocation or shrink realloc failed.
+	if ( tmp_ptr == NULL ) {
+		snprintf( errormessage, MSG_SIZE, MEM_ERRMSG );
+		errorlevel = 2;
+		return NULL;
+	}
+	memcpy( sideinfo, tmp_ptr, nsb ); 
 	free( tmp_ptr );
 	
 	
@@ -4831,6 +4921,14 @@ INTERN bool pmp_decode_id3( aricoder* dec )
 	// data before main data
 	if ( data_before_size > 0 ) {
 		bwrt = new abytewriter( 1024 ); // start byte writer
+		// check bwrt before use.
+		if ( bwrt->error ) {
+			data_before_size = 0;
+			delete bwrt; delete model;
+			snprintf( errormessage, MSG_SIZE, MEM_ERRMSG );
+			errorlevel = 2;
+			return false;
+		}
 		while ( true ) {
 			c = decode_ari( dec, model );
 			if ( c == 256 ) break;
@@ -4847,20 +4945,37 @@ INTERN bool pmp_decode_id3( aricoder* dec )
 		}	
 		// check for out of memory
 		if ( bwrt->error ) {
+			data_before_size = 0;
 			delete bwrt; delete model;
 			snprintf( errormessage, MSG_SIZE, MEM_ERRMSG );
 			errorlevel = 2;
 			return false;
 		}
 		// get data/true length and close byte writer
-		data_before = bwrt->getptr();
 		data_before_size = bwrt->getpos();
+		data_before = bwrt->getptr();
 		delete bwrt;
+		// getptr() shrinks the buffer with realloc and returns NULL on OOM.
+		if ( data_before == NULL ) {
+			data_before_size = 0;
+			delete model;
+			snprintf( errormessage, MSG_SIZE, MEM_ERRMSG );
+			errorlevel = 2;
+			return false;
+		}
 	}
 	
 	// data after main data
 	if ( data_after_size > 0 ) {
 		bwrt = new abytewriter( 1024 ); // start byte writer
+		// check bwrt before use.
+		if ( bwrt->error ) {
+			data_after_size = 0;
+			delete bwrt; delete model;
+			snprintf( errormessage, MSG_SIZE, MEM_ERRMSG );
+			errorlevel = 2;
+			return false;
+		}
 		while ( true ) {
 			c = decode_ari( dec, model );
 			if ( c == 256 ) break;
@@ -4877,15 +4992,24 @@ INTERN bool pmp_decode_id3( aricoder* dec )
 		}	
 		// check for out of memory
 		if ( bwrt->error ) {
+			data_after_size = 0;
 			delete bwrt; delete model;
 			snprintf( errormessage, MSG_SIZE, MEM_ERRMSG );
 			errorlevel = 2;
 			return false;
 		}
 		// get data/true length and close byte writer
-		data_after = bwrt->getptr();
 		data_after_size = bwrt->getpos();
+		data_after = bwrt->getptr();
 		delete bwrt;
+		// getptr() shrinks the buffer with realloc and returns NULL on OOM.
+		if ( data_after == NULL ) {
+			data_after_size = 0;
+			delete model;
+			snprintf( errormessage, MSG_SIZE, MEM_ERRMSG );
+			errorlevel = 2;
+			return false;
+		}
 	}
 	
 	// done, delete model
@@ -6619,22 +6743,23 @@ INTERN inline bool pmp_encode_main_data( aricoder* enc )
 	// -> encode using main size prediction as context
 	
 	// context / storage
-	static thread_local unsigned char* pad_and_aux= ( unsigned char* ) calloc( LAME_ANC_BUF_SIZE, 1 );
+	static thread_local unsigned char pad_and_aux[ LAME_ANC_BUF_SIZE ] = {};
 	mp3Frame* frame;
 	granuleInfo* granule;
-	unsigned char* scf_c[2];
-	unsigned char* scf_l_long[2];
-	unsigned char* scf_l_short[2];
-	unsigned char* abs_c[2];
-	unsigned char* sgn_c[2];
-	unsigned char* len_c[2];
-	unsigned short* lbt_c[2];
-	unsigned char* absl_ctx_h[2];
-	unsigned char* abss_ctx_h[2];
-	unsigned char* sgnl_ctx_h[2];
-	unsigned char* sgns_ctx_h[2];
-	unsigned char* lenl_ctx_h[2];
-	unsigned char* lens_ctx_h[2];
+	// zero-initialise so pmp_cleanup does not free indeterminate pointers when channel 0 fails.
+	unsigned char* scf_c[2] = {};
+	unsigned char* scf_l_long[2] = {};
+	unsigned char* scf_l_short[2] = {};
+	unsigned char* abs_c[2] = {};
+	unsigned char* sgn_c[2] = {};
+	unsigned char* len_c[2] = {};
+	unsigned short* lbt_c[2] = {};
+	unsigned char* absl_ctx_h[2] = {};
+	unsigned char* abss_ctx_h[2] = {};
+	unsigned char* sgnl_ctx_h[2] = {};
+	unsigned char* sgns_ctx_h[2] = {};
+	unsigned char* lenl_ctx_h[2] = {};
+	unsigned char* lens_ctx_h[2] = {};
 	unsigned char* scf_prev;
 	unsigned char* ctx_h_abs;
 	unsigned char* ctx_h_sgn;
@@ -7311,22 +7436,23 @@ INTERN inline bool pmp_decode_main_data( aricoder* dec )
 {
 	bool pmp_ok = true; // result for the shared cleanup
 	// context / storage
-	static thread_local unsigned char* pad_and_aux= ( unsigned char* ) calloc( LAME_ANC_BUF_SIZE, 1 );
+	static thread_local unsigned char pad_and_aux[ LAME_ANC_BUF_SIZE ] = {};
 	mp3Frame* frame;
 	granuleInfo* granule;
-	unsigned char* scf_c[2];
-	unsigned char* scf_l_long[2];
-	unsigned char* scf_l_short[2];
-	unsigned char* abs_c[2];
-	unsigned char* sgn_c[2];
-	unsigned char* len_c[2];
-	unsigned short* lbt_c[2];
-	unsigned char* absl_ctx_h[2];
-	unsigned char* abss_ctx_h[2];
-	unsigned char* sgnl_ctx_h[2];
-	unsigned char* sgns_ctx_h[2];
-	unsigned char* lenl_ctx_h[2];
-	unsigned char* lens_ctx_h[2];
+	// zero-initialise so pmp_cleanup does not free indeterminate pointers when channel 0 fails.
+	unsigned char* scf_c[2] = {};
+	unsigned char* scf_l_long[2] = {};
+	unsigned char* scf_l_short[2] = {};
+	unsigned char* abs_c[2] = {};
+	unsigned char* sgn_c[2] = {};
+	unsigned char* len_c[2] = {};
+	unsigned short* lbt_c[2] = {};
+	unsigned char* absl_ctx_h[2] = {};
+	unsigned char* abss_ctx_h[2] = {};
+	unsigned char* sgnl_ctx_h[2] = {};
+	unsigned char* sgns_ctx_h[2] = {};
+	unsigned char* lenl_ctx_h[2] = {};
+	unsigned char* lens_ctx_h[2] = {};
 	unsigned char* scf_prev;
 	unsigned char* ctx_h_abs;
 	unsigned char* ctx_h_sgn;
@@ -7398,6 +7524,13 @@ INTERN inline bool pmp_decode_main_data( aricoder* dec )
 	j_coding = ( i_channels == MP3_STEREO ) || ( i_channels == MP3_JOINT_STEREO );
 	// init huffman encoder/writer
 	huffman = new huffman_writer( 0 );
+	// check huffman's bit writer before use.
+	if ( huffman->chkerr() ) {
+		delete( huffman );
+		snprintf( errormessage, MSG_SIZE, MEM_ERRMSG );
+		errorlevel = 2;
+		return false;
+	}
 	// reset ancillary predictor
 	pmp_predict_lame_anc( -1, NULL );
 	// init statistical models
@@ -8015,8 +8148,16 @@ INTERN inline bool pmp_decode_main_data( aricoder* dec )
 	// ---> AFTER ENCODING: GRAB POINTER AND CLEAN UP <---
 	
 	// --- GRAB POINTER AND SIZE ---
-	main_data = huffman->getptr();
 	main_data_size = huffman->getpos();
+	main_data = huffman->getptr();
+	// getptr() returns NULL if the bit writer failed to grow or shrink its buffer.
+	if ( main_data == NULL ) {
+		main_data_size = 0;
+		snprintf( errormessage, MSG_SIZE, MEM_ERRMSG );
+		errorlevel = 2;
+		pmp_ok = false;
+		goto pmp_cleanup;
+	}
 	
 	// --- CALCULATE MP3 FILE SIZE ---
 	mp3filesize =
@@ -8106,6 +8247,7 @@ INTERN inline bool pmp_unstore_unmute_data( iostream* str )
 	// alloc memory for unmute data
 	unmute_data = (unsigned char*) calloc( unmute_data_size, sizeof( char ) );
 	if ( unmute_data == NULL ) {
+		unmute_data_size = 0;
 		snprintf( errormessage, MSG_SIZE, MEM_ERRMSG );
 		errorlevel = 2;
 		return false;
@@ -8220,8 +8362,9 @@ INTERN inline bool pmp_build_context( void )
 	----------------------------------------------- */
 INTERN inline unsigned char* pmp_predict_lame_anc( int nbits, unsigned char* ref )
 {
-	static thread_local unsigned char* pred = (unsigned char*) calloc( LAME_ANC_BUF_SIZE, sizeof( char ) );
-	static thread_local unsigned char* lame_str = (unsigned char*) calloc( 4 + 16, sizeof( char ) ); // !!!
+	// fixed thread-local arrays avoid unchecked callocs.
+	static thread_local unsigned char pred[ LAME_ANC_BUF_SIZE ] = {};
+	static thread_local unsigned char lame_str[ 4 + 16 ] = {};
 	const unsigned char b01 = 0x55;
 	const unsigned char b10 = 0xAA;
 	const unsigned char b00 = 0x00;
