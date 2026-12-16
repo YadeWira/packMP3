@@ -2,6 +2,14 @@
 
 Newest first. "Format" says whether the `.pm3` format changed. Full commit history is in the git log.
 
+## Maintenance branch `maint/v3.0h` (not released yet)
+
+No `.pm3` format change.
+
+* **Vendored siblings:** packJPG v5.0h to v5.0j (two out-of-range accesses on crafted input: a progressive
+  arithmetic-coded `.pjg` that overflowed the stack on decode, and a damaged Huffman table giving a DC category
+  above 16) and packPNG v2.0m to v2.0n (carries packJPG v5.0j).
+
 ## v3.0g (2026-12-12), maintenance release
 
 No `.pm3` format change; archives from earlier 3.0x releases decode as before.
