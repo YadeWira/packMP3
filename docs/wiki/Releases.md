@@ -2,7 +2,7 @@
 
 Newest first. "Format" says whether the `.pm3` format changed. Full commit history is in the git log.
 
-## Maintenance branch `maint/v3.0h` (not released yet)
+## v3.0h (2026-12-16), maintenance release
 
 No `.pm3` format change.
 
