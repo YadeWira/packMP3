@@ -6,6 +6,9 @@ Newest first. "Format" says whether the `.pm3` format changed. Full commit histo
 
 No `.pm3` format change.
 
+* **Out of memory** (pull request #3 by eserlxl): every failed `malloc`, `calloc` or `realloc` in packMP3's own
+  buffers is now a refusal with `out of memory error`. Failing allocations one at a time used to give segfaults,
+  misleading `write error, possibly drive is full` messages, or success with no output.
 * **Vendored siblings:** packJPG v5.0h to v5.0j (two out-of-range accesses on crafted input: a progressive
   arithmetic-coded `.pjg` that overflowed the stack on decode, and a damaged Huffman table giving a DC category
   above 16) and packPNG v2.0m to v2.0n (carries packJPG v5.0j).
