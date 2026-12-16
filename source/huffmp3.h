@@ -84,6 +84,7 @@ class huffman_writer
 	int get_count( void );
 	unsigned char* getptr( void );
 	int getpos();
+	bool chkerr( void );
 	
 	private:
 	// storage
