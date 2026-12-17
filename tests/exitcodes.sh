@@ -61,4 +61,19 @@ if [ -f "$lf" ]; then
   [ -f "$T/lf/z.mp2" ] && [ ! -f "$T/lf/z.mp1" ] && cmp -s "$lf" "$T/lf/z.mp2" \
     && echo "ok   free-format Layer II extracts as .mp2, exact" || { echo "FAIL free-format extension or content"; fail=1; }
 fi
+# Junk between two frames cannot be held by the um2 format: the file is stored
+# as-is. That is a normal outcome, so packMP2's refusal must not appear as an
+# "error:" line next to a success; the reason goes on the result line instead.
+lg="$(dirname "$0")/data/fixtures/layer2_gap.mp2"
+if [ -f "$lg" ]; then
+  mkdir -p "$T/lg"; cp "$lg" "$T/lg/g.mp2"
+  "$B" a -np -o -od"$T/lg" "$T/lg/g.mp2" >"$T/lg/out.txt" 2>"$T/lg/err.txt"; rc=$?
+  [ $rc -eq 0 ] && echo "ok   gap: a exit 0" || { echo "FAIL gap: a exit $rc"; fail=1; }
+  [ ! -s "$T/lg/err.txt" ] && echo "ok   gap: nothing on stderr" || { echo "FAIL gap: stderr not empty: $(head -c 120 "$T/lg/err.txt")"; fail=1; }
+  grep -q "stored as-is (packMP2 refused it: " "$T/lg/out.txt" \
+    && echo "ok   gap: reason on the result line" || { echo "FAIL gap: no reason on the result line"; fail=1; }
+  rm -f "$T/lg/g.mp2"
+  chk 0 "gap: x"           "$B" x -np -o -od"$T/lg" "$T/lg/g.pm3"
+  cmp -s "$lg" "$T/lg/g.mp2" && echo "ok   gap: roundtrip exact" || { echo "FAIL gap: roundtrip"; fail=1; }
+fi
 exit $fail

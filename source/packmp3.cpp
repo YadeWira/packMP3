@@ -525,6 +525,7 @@ THREAD_LOCAL int    pmpfilesize;			// size of PMP file
 THREAD_LOCAL int    filetype;				// type of current file
 THREAD_LOCAL iostream* str_in  = NULL;	// input stream
 THREAD_LOCAL iostream* str_out = NULL;	// output stream
+THREAD_LOCAL char l2_store_reason[ 200 ] = { 0 };	// why a Layer I/II file was stored verbatim ("" = none given)
 THREAD_LOCAL int l2_out_layer = 0;		// layer of the Layer I/II file just extracted (0 = unknown)
 
 #if !defined(BUILD_LIB)
@@ -1713,8 +1714,12 @@ INTERN void process_ui( void )
 							// is also exactly what a detection/routing bug looks
 							// like -- one of those hid behind a silent 100.0% here
 							// for months. Naming it makes the two distinguishable.
-							if ( pmpfilesize >= mp3filesize )
-								fprintf( msgout, "       no size gain -- stored as-is\n" );
+							if ( pmpfilesize >= mp3filesize ) {
+								if ( filetype == F_MP2 && l2_store_reason[ 0 ] )
+									fprintf( msgout, "       stored as-is (packMP2 refused it: %s)\n", l2_store_reason );
+								else
+									fprintf( msgout, "       no size gain -- stored as-is\n" );
+							}
 						} else if ( action != A_LIST && action != A_STATS ) {
 							#if defined(_WIN32) || defined(WIN32)
 							fprintf( msgout, "\r  +  %-46.46s DONE\n", _fn );
@@ -8562,6 +8567,13 @@ INTERN bool l2_compress( void )
 	int rc = packmp2_compress( d, (size_t) fsize, &out, &outlen, &opts, pmsg );
 
 	bool stored = ( rc != 0 );	// packmp2 failure -> fall back to verbatim store
+	// packMP2 reports why it refused as "packmp2: unpack failed: <reason>";
+	// keep the reason for the result line (it used to go to stderr as "error:").
+	l2_store_reason[ 0 ] = 0;
+	if ( stored ) {
+		const char* why = strstr( pmsg, "unpack failed: " );
+		snprintf( l2_store_reason, sizeof( l2_store_reason ), "%s", why ? why + 15 : pmsg );
+	}
 	if ( !stored ) {
 		unsigned char hd[ 4 ] = { (unsigned char) l2_magic[0], (unsigned char) l2_magic[1], (unsigned char) appversion, 0 };
 		str_out->write( hd, 1, 4 );
