@@ -2,6 +2,19 @@
 
 Newest first. "Format" says whether the `.pm3` format changed. Full commit history is in the git log.
 
+## v3.0m (2026-12-17), security update
+
+No `.pm3` format change.
+
+* **Security fix, from packMP2 v0.8.5:** extracting a Layer I/II file reads the stored frame fields back through packMP2's
+  `pack` stage. That stage read a table past its end for a bit-allocation code outside it, and a frame header with an
+  impossible bitrate or sampling rate could make it access its frame buffer past the end. A crafted `.pm3` holding a
+  Layer I/II stream could reach both. They are now refused as a corrupt file. Layer III is not affected.
+* packMP2 also states why it refuses a file (a free-format MP2 is no longer called "not an MP2 file"), and the result
+  line shows that text.
+* Tested: `make test` 7 ok, 0 failed (corruption digest `bbe7946950d383f7`, unchanged); 139 of 140 corpus MP1/MP2
+  files round-trip byte-identical (the other is the free-format MP2, stored as-is); both Windows exes on Windows 10.
+
 ## v3.0l (2026-12-16), maintenance release
 
 No `.pm3` format change.
