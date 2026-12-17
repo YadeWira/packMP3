@@ -2,6 +2,16 @@
 
 Newest first. "Format" says whether the `.pm3` format changed. Full commit history is in the git log.
 
+## v3.0l (2026-12-16), maintenance release
+
+No `.pm3` format change.
+
+* **Clearer message for Layer I/II files stored as-is:** when packMP2 refuses a file (for example bytes between frames
+  that cannot be stored losslessly), packMP3 used to print an `error:` line from the library and then report the file as
+  ok. The library no longer writes to stderr; the result line now says
+  `stored as-is (packMP2 refused it: <reason>)`. Exit code and output file are unchanged.
+* Vendors packMP2 v0.8.4.
+
 ## v3.0k (2026-12-16), maintenance release
 
 No `.pm3` format change.
