@@ -618,7 +618,7 @@ INTERN const unsigned char appversion_legacy_min = 20;
 // already ahead, at 31, from the v3.0 cycle's own additions).
 INTERN const unsigned char displayversion_major = 3;
 INTERN const unsigned char displayversion_minor = 0;
-INTERN const char*  subversion   = "h";
+INTERN const char*  subversion   = "i";
 INTERN const char*  apptitle     = "packMP3";
 INTERN const char*  appname      = "packMP3";
 INTERN const char*  versiondate  = "12/16/2026";

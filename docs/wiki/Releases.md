@@ -2,6 +2,15 @@
 
 Newest first. "Format" says whether the `.pm3` format changed. Full commit history is in the git log.
 
+## v3.0i (2026-12-16), maintenance release
+
+No `.pm3` format change.
+
+* **Vendored sibling:** packMP2 v0.8.2 to v0.8.3. A Layer I/II frame whose stored CRC does not match the one
+  packMP2 recomputes used to unpack with exit code 0 and come back as a different file. It is now refused, so
+  packMP3 stores the file as is instead of silently altering it. The MP1/MP2 corpus result is unchanged
+  (111 exact, 4 refused), and 48 synthetic joint-stereo Layer I streams round-trip exactly.
+
 ## v3.0h (2026-12-16), maintenance release
 
 No `.pm3` format change.
