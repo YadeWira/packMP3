@@ -8584,6 +8584,19 @@ INTERN void l2_note_layer( const unsigned char* buf, int len )
 {
 	int mpeg, layer, channels, samplerate, bitrate; bool vbr; long long frames;
 	l2_out_layer = l2_scan( buf, len, &mpeg, &layer, &channels, &samplerate, &bitrate, &vbr, &frames ) ? layer : 0;
+	// l2_scan skips a free-format frame (bitrate index 0, frame size unknown)
+	// and can land on a false sync later in the data, so its layer alone is
+	// not trustworthy. Cross-check with the first plausible header in the
+	// file (free-format allowed): both must say the same layer.
+	int first = 0;
+	for ( int i = 0; i + 3 < len; i++ ) {
+		if ( buf[i] != 0xFF || ( buf[i+1] & 0xE0 ) != 0xE0 ) continue;
+		int ver = ( buf[i+1] >> 3 ) & 3, lay = ( buf[i+1] >> 1 ) & 3;
+		int br = buf[i+2] >> 4, sr = ( buf[i+2] >> 2 ) & 3;
+		if ( ver == 1 || lay == 0 || br == 15 || sr == 3 ) continue;
+		first = lay; break;
+	}
+	if ( first != l2_out_layer ) l2_out_layer = 0;
 }
 
 INTERN bool l2_decompress( void )

@@ -50,4 +50,15 @@ if [ -f "$l2" ]; then
   [ -f "$T/l2/y.mp2" ] && [ ! -f "$T/l2/y.mp1" ] && cmp -s "$l2" "$T/l2/y.mp2" \
     && echo "ok   layer II extracts as .mp2, exact" || { echo "FAIL layer II extension or content"; fail=1; }
 fi
+# Free-format Layer II (bitrate index 0): the frame scanner can mistake later
+# data for a Layer I header, which once made `x` name a Layer II file .mp1.
+lf="$(dirname "$0")/data/fixtures/layer2_freeformat.mp2"
+if [ -f "$lf" ]; then
+  mkdir -p "$T/lf"; cp "$lf" "$T/lf/z.mp2"
+  chk 0 "free-format: a"   "$B" a -np -o -od"$T/lf" "$T/lf/z.mp2"
+  rm -f "$T/lf/z.mp2"
+  chk 0 "free-format: x"   "$B" x -np -o -od"$T/lf" "$T/lf/z.pm3"
+  [ -f "$T/lf/z.mp2" ] && [ ! -f "$T/lf/z.mp1" ] && cmp -s "$lf" "$T/lf/z.mp2" \
+    && echo "ok   free-format Layer II extracts as .mp2, exact" || { echo "FAIL free-format extension or content"; fail=1; }
+fi
 exit $fail
