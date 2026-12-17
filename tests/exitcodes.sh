@@ -30,4 +30,24 @@ if command -v ffmpeg >/dev/null && command -v lame >/dev/null; then
   chk 0 "silence: x"       "$B" x -np -o -od"$T/s2" "$T/s/sil.pm3"
   cmp -s "$T/sil.mp3" "$T/s2/sil.mp3" && echo "ok   silence roundtrip exact" || { echo "FAIL silence roundtrip"; fail=1; }
 else echo "skip silence test (needs ffmpeg and lame)"; fi
+
+# Layer I content extracts as .mp1 (the output name is fixed before decoding,
+# so it is renamed once the layer is known); Layer II stays .mp2.
+l1="$(dirname "$0")/data/layer1.mp1"; l2="$(dirname "$0")/data/layer2.mp2"
+if [ -f "$l1" ]; then
+  mkdir -p "$T/l1"; cp "$l1" "$T/l1/x.mp1"
+  chk 0 "layer I: a"       "$B" a -np -o -od"$T/l1" "$T/l1/x.mp1"
+  rm -f "$T/l1/x.mp1"
+  chk 0 "layer I: x"       "$B" x -np -o -od"$T/l1" "$T/l1/x.pm3"
+  [ -f "$T/l1/x.mp1" ] && [ ! -f "$T/l1/x.mp2" ] && cmp -s "$l1" "$T/l1/x.mp1" \
+    && echo "ok   layer I extracts as .mp1, exact" || { echo "FAIL layer I extension or content"; fail=1; }
+fi
+if [ -f "$l2" ]; then
+  mkdir -p "$T/l2"; cp "$l2" "$T/l2/y.mp2"
+  chk 0 "layer II: a"      "$B" a -np -o -od"$T/l2" "$T/l2/y.mp2"
+  rm -f "$T/l2/y.mp2"
+  chk 0 "layer II: x"      "$B" x -np -o -od"$T/l2" "$T/l2/y.pm3"
+  [ -f "$T/l2/y.mp2" ] && [ ! -f "$T/l2/y.mp1" ] && cmp -s "$l2" "$T/l2/y.mp2" \
+    && echo "ok   layer II extracts as .mp2, exact" || { echo "FAIL layer II extension or content"; fail=1; }
+fi
 exit $fail

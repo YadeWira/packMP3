@@ -311,6 +311,10 @@ INTERN inline int mp3_ngr( int mpeg );
 #if !defined(BUILD_LIB)
 INTERN bool l2_compress( void );	// Layer I/II, backed by the packMP2 library
 INTERN bool l2_decompress( void );
+INTERN void l2_note_layer( const unsigned char* buf, int len );
+INTERN bool l2_scan( const unsigned char* buf, int len, int* out_mpeg, int* out_layer,
+                     int* out_channels, int* out_samplerate, int* out_bitrate,
+                     bool* out_vbr, long long* out_frames );
 INTERN bool stats_l2( void );	// 'stats' on a raw Layer I/II input file
 INTERN bool list_l2( void );	// 'list' on an F_PL2 ("M2") archive
 #endif
@@ -521,6 +525,7 @@ THREAD_LOCAL int    pmpfilesize;			// size of PMP file
 THREAD_LOCAL int    filetype;				// type of current file
 THREAD_LOCAL iostream* str_in  = NULL;	// input stream
 THREAD_LOCAL iostream* str_out = NULL;	// output stream
+THREAD_LOCAL int l2_out_layer = 0;		// layer of the Layer I/II file just extracted (0 = unknown)
 
 #if !defined(BUILD_LIB)
 THREAD_LOCAL iostream* str_str = NULL;	// storage stream
@@ -1635,6 +1640,19 @@ INTERN void process_ui( void )
 	if ( str_in  != NULL ) { delete( str_in  ); str_in  = NULL; }
 	if ( str_out != NULL ) { delete( str_out ); str_out = NULL; }
 	if ( str_str != NULL ) { delete( str_str ); str_str = NULL; }
+	// Layer I content extracted from a .pm3: the name was fixed as .mp2 before
+	// decoding, rename it to .mp1 now that the layer is known.
+	if ( ( filetype == F_PL2 ) && ( l2_out_layer == LAYER_I ) && ( !pipe_on ) && ( !dry_run )
+	     && ( action != A_LIST ) && ( action != A_STATS ) && ( errorlevel < err_tol )
+	     && ( mp3filename != NULL ) && file_exists( mp3filename ) ) {
+		char* nn = overwrite ? create_filename( filelist[ file_no ], "mp1" ) : unique_filename( filelist[ file_no ], "mp1" );
+		if ( nn != NULL ) {
+			if ( overwrite && file_exists( nn ) ) remove( nn );
+			if ( rename( mp3filename, nn ) == 0 ) { free( mp3filename ); mp3filename = nn; }
+			else free( nn );
+		}
+	}
+	l2_out_layer = 0;
 	// delete if broken or if output not needed. list/stats create no output
 	// file, and -dry only ever wrote to memory, so skip both.
 	if ( ( !pipe_on ) && ( action != A_LIST ) && ( action != A_STATS ) && ( !dry_run )
@@ -2259,13 +2277,10 @@ INTERN bool check_file( void )
 		// v1.2 'list' reads the header from the input stream only — no output
 		// (L3 -> F_PMP; Layer I/II -> F_PL2, v3.0)
 		if ( action == A_LIST && ( filetype == F_PMP || filetype == F_PL2 ) ) return true;
-		// create filenames. Layer I/II archives reconstruct to .mp2 always,
-		// even for real Layer I content (v3.0+) -- the actual layer isn't
-		// known until after packmp2_decompress runs, but the output filename
-		// is chosen here, before decompression starts (str_out is already
-		// bound to it). Fixing this would mean buffering the whole decoded
-		// file before naming it, real restructuring for a cosmetic detail --
-		// content itself is always byte-correct regardless of extension.
+		// create filenames. Layer I/II archives are named .mp2 here, before
+		// decompression: the layer is only known once packmp2_decompress has
+		// run, so main() renames a Layer I result to .mp1 afterwards
+		// (l2_out_layer). Content is byte-correct either way.
 		const char* out_ext = is_pl2 ? "mp2" : mp3_ext;
 		if ( !pipe_on ) {
 			pmpfilename = (char*) calloc( strlen( filename ) + 1, sizeof( char ) );
@@ -8563,6 +8578,14 @@ INTERN bool l2_compress( void )
 	return true;
 }
 
+// Remember which layer the extracted file is, so the CLI can name it .mp1
+// after the fact (the output name is chosen before decoding starts).
+INTERN void l2_note_layer( const unsigned char* buf, int len )
+{
+	int mpeg, layer, channels, samplerate, bitrate; bool vbr; long long frames;
+	l2_out_layer = l2_scan( buf, len, &mpeg, &layer, &channels, &samplerate, &bitrate, &vbr, &frames ) ? layer : 0;
+}
+
 INTERN bool l2_decompress( void )
 {
 	unsigned char hd[ 4 ];
@@ -8575,6 +8598,7 @@ INTERN bool l2_decompress( void )
 	str_in->read( payload, 1, rest );
 
 	if ( hd[3] == 1 ) {	// stored fallback: payload is the verbatim original file
+		l2_note_layer( payload, rest );
 		str_out->write( payload, 1, rest );
 		free( payload );
 		pmpfilesize = str_in->getsize();
@@ -8588,6 +8612,7 @@ INTERN bool l2_decompress( void )
 	free( payload );
 	if ( rc != 0 ) { snprintf( errormessage, MSG_SIZE, "packmp2 decode failed: %s", pmsg ); errorlevel = 2; return false; }
 
+	l2_note_layer( out, (int) outlen );
 	str_out->write( out, 1, (int) outlen );
 	free( out );
 	pmpfilesize = str_in->getsize();

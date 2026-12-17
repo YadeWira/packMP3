@@ -16,7 +16,7 @@ packMP3 <subcommand> [switches] <files>
 | `--version` | print the version and exit 0 |
 
 File types are recognised by content, not extension. MP3 uses the `.pm3` format (`"MS"`/`"MK"` magic); MP2/MP1
-use a separate container (`"M2"` magic), so the two never collide. Anything else is skipped silently. Wildcards
+use a separate container (`"M2"` magic), so the two never collide. `x` restores a Layer I file as `.mp1` and a Layer II file as `.mp2`. Anything else is skipped silently. Wildcards
 and drag-and-drop work (on Windows the program expands wildcards itself). Without `-o`, files are never
 overwritten: underscores are appended to make a fresh name. Directories are ignored unless `-r` is given.
 `-` as a file name reads stdin and writes stdout.

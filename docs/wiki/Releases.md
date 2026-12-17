@@ -2,6 +2,13 @@
 
 Newest first. "Format" says whether the `.pm3` format changed. Full commit history is in the git log.
 
+## Maintenance branch `maint/v3.0j` (not released yet)
+
+No `.pm3` format change.
+
+* **Extension on extraction:** `x` now restores a Layer I file as `.mp1`. It used to name every MP1/MP2 result `.mp2`
+  (the content was always exact). The name is still chosen before decoding and renamed once the layer is known.
+
 ## v3.0i (2026-12-16), maintenance release
 
 No `.pm3` format change.
