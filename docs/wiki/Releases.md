@@ -2,6 +2,15 @@
 
 Newest first. "Format" says whether the `.pm3` format changed. Full commit history is in the git log.
 
+## v3.0k (2026-12-16), maintenance release
+
+No `.pm3` format change.
+
+* **Extension fix:** v3.0j could name a free-format Layer II file (bitrate index 0) `.mp1` on extraction, because the
+  frame scanner skips such frames and can mistake later data for a Layer I header. The layer is now cross-checked
+  against the first plausible header, so Layer II stays `.mp2`. The content was always byte-exact.
+  Checked on 33 joint-stereo MP1/MP2 samples (real encoders) and the whole MP1/MP2 corpus.
+
 ## v3.0j (2026-12-16), maintenance release
 
 No `.pm3` format change.
